@@ -1,0 +1,794 @@
+import streamlit as st
+import pandas as pd
+import time
+import os
+import uuid
+import matplotlib.pyplot as plt
+import seaborn as sns
+from datetime import datetime
+
+# Create a folder called data in the main project folder
+DATA_FOLDER = "data"
+if not os.path.exists(DATA_FOLDER):
+    os.makedirs(DATA_FOLDER)
+
+# Define CSV file paths for each part of the usability testing
+CONSENT_CSV = os.path.join(DATA_FOLDER, "consent_data.csv")
+DEMOGRAPHIC_CSV = os.path.join(DATA_FOLDER, "demographic_data.csv")
+TASK_CSV = os.path.join(DATA_FOLDER, "task_data.csv")
+EXIT_CSV = os.path.join(DATA_FOLDER, "exit_data.csv")
+
+# Initialize session state for participant ID
+if "participant_id" not in st.session_state:
+    st.session_state["participant_id"] = str(uuid.uuid4())
+
+
+def save_to_csv(data_dict, csv_file):
+    # Add participant ID to the data
+    if "participant_id" not in data_dict:
+        data_dict["participant_id"] = st.session_state["participant_id"]
+
+    # Convert dict to DataFrame with a single row
+    df_new = pd.DataFrame([data_dict])
+    if not os.path.isfile(csv_file):
+        # If CSV doesn't exist, write with headers
+        df_new.to_csv(csv_file, mode='w', header=True, index=False)
+    else:
+        # Else, we need to append without writing the header!
+        df_new.to_csv(csv_file, mode='a', header=False, index=False)
+
+def load_from_csv(csv_file):
+    if os.path.isfile(csv_file):
+        try:
+            return pd.read_csv(csv_file)
+        except pd.errors.ParserError:
+            # Handle inconsistent number of columns
+            return pd.read_csv(csv_file, on_bad_lines='skip')
+        except Exception as e:
+            st.error(f"Error loading data: {str(e)}")
+            return pd.DataFrame()
+    else:
+        return pd.DataFrame()
+
+
+def main():
+    st.title("Usability Testing Tool")
+
+    # Display participant ID in sidebar
+    st.sidebar.header("Session Information")
+    st.sidebar.write(f"Participant ID: {st.session_state['participant_id']}")
+    st.sidebar.write(f"Session Date: {datetime.now().strftime('%Y-%m-%d')}")
+
+    # Option to add researcher notes throughout the session
+    st.sidebar.markdown("---")
+    st.sidebar.subheader("Researcher Notes")
+
+    if "researcher_notes" not in st.session_state:
+        st.session_state["researcher_notes"] = ""
+
+    researcher_notes = st.sidebar.text_area(
+        "Add session notes (only visible to researchers)",
+        value=st.session_state["researcher_notes"],
+        height=200
+    )
+    st.session_state["researcher_notes"] = researcher_notes
+
+    if st.sidebar.button("Save Notes"):
+        notes_file = os.path.join(DATA_FOLDER, f"notes_{st.session_state['participant_id']}.txt")
+        with open(notes_file, 'w') as f:
+            f.write(f"Session Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write(f"Participant ID: {st.session_state['participant_id']}\n\n")
+            f.write(researcher_notes)
+        st.sidebar.success("Notes saved successfully")
+
+    home, consent, demographics, tasks, exit, report = st.tabs([
+        "Home", "Consent", "Demographics", "Tasks", "Exit Questionnaire", "Report"
+    ])
+
+    with home:
+        st.header("Introduction")
+        st.write("""
+        Welcome to the Usability Testing Tool for HCI.
+
+        In this app, you will:
+        1. Provide consent for data collection.
+        2. Fill out a short demographic questionnaire.
+        3. Perform a specific task (or tasks).
+        4. Answer an exit questionnaire about your experience.
+        5. View a summary report (for demonstration purposes).
+        """)
+
+        st.info("Please proceed through the tabs from left to right to complete the study.")
+
+        # Allow customization of study details
+        st.subheader("Study Configuration (Researchers Only)")
+        study_name = st.text_input("Study Name", "Usability Evaluation Study")
+        system_name = st.text_input("System Under Test", "Our System")
+        researcher_names = st.text_input("Researcher Names", "Research Team")
+
+        if st.button("Save Study Configuration"):
+            config_file = os.path.join(DATA_FOLDER, "study_config.txt")
+            with open(config_file, 'w') as f:
+                f.write(f"Study Name: {study_name}\n")
+                f.write(f"System Name: {system_name}\n")
+                f.write(f"Researchers: {researcher_names}\n")
+                f.write(f"Last Updated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            st.success("Study configuration saved")
+
+    with consent:
+        st.header("Consent Form")
+
+        # Load study config if available
+        config_file = os.path.join(DATA_FOLDER, "study_config.txt")
+        study_name = "Usability Evaluation Study"
+        system_name = "Our System"
+        researcher_names = "Research Team"
+
+        if os.path.exists(config_file):
+            with open(config_file, 'r') as f:
+                lines = f.readlines()
+                for line in lines:
+                    if line.startswith("Study Name:"):
+                        study_name = line.replace("Study Name:", "").strip()
+                    elif line.startswith("System Name:"):
+                        system_name = line.replace("System Name:", "").strip()
+                    elif line.startswith("Researchers:"):
+                        researcher_names = line.replace("Researchers:", "").strip()
+
+        st.markdown(f"""
+        ### Research Participation Consent Form
+
+        **Study Title**: {study_name}
+
+        **Researchers**: {researcher_names}
+
+        #### Purpose
+        This study aims to evaluate the usability of {system_name} to improve its design and user experience.
+
+        #### Procedures
+        You will be asked to:
+        - Complete a demographic questionnaire
+        - Perform specific tasks using the system
+        - Share your thoughts and experiences
+        - Complete an exit questionnaire
+
+        The session will take approximately 30 minutes.
+
+        #### Data Collection
+        We will collect:
+        - Your demographic information
+        - Task completion metrics (success/failure, time)
+        - Your feedback and opinions
+
+        #### Risks and Benefits
+        There are no known risks associated with this study. Your participation helps improve the system for future users.
+
+        #### Confidentiality
+        All data collected will be anonymized. Your personal information will not be shared with anyone outside the research team.
+
+        #### Voluntary Participation
+        Your participation is completely voluntary. You may withdraw at any time without penalty.
+        """)
+
+        consent_given = st.checkbox(
+            "I have read and understand the consent form and agree to participate in this study")
+
+        # Added dropdown for any additional consent questions or concerns
+        consent_questions = st.selectbox(
+            "Do you have any questions or concerns about participating in this study?",
+            options=[
+                "No, I understand everything",
+                "I'd like more information about how my data will be used",
+                "I'm concerned about privacy",
+                "I have other questions or concerns (specify below)"
+            ]
+        )
+
+        # Only show text field if they select "Other questions or concerns"
+        if consent_questions == "I have other questions or concerns (specify below)":
+            consent_comments = st.text_area("Please specify your questions or concerns:")
+        else:
+            consent_comments = consent_questions
+
+        if st.button("Submit Consent"):
+            if not consent_given:
+                st.warning("You must agree to the consent terms before proceeding.")
+            else:
+                # Save the consent acceptance time
+                data_dict = {
+                    "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "consent_given": consent_given,
+                    "comments": consent_comments
+                }
+                save_to_csv(data_dict, CONSENT_CSV)
+                st.success("Consent recorded successfully. Please proceed to the Demographics tab.")
+
+    with demographics:
+        st.header("Demographic Questionnaire")
+
+        # Check if user has already submitted demographic information
+        demo_df = load_from_csv(DEMOGRAPHIC_CSV)
+        current_participant_data = demo_df[
+            demo_df['participant_id'] == st.session_state["participant_id"]] if not demo_df.empty else pd.DataFrame()
+
+        if not current_participant_data.empty:
+            st.success("You have already submitted demographic information.")
+            st.write("Your information:")
+            st.write(current_participant_data)
+        else:
+            with st.form("demographic_form"):
+                st.write("Please provide the following information for research purposes:")
+
+                name = st.text_input("Name (Optional)")
+
+                # Age ranges instead of open text
+                age_ranges = [
+                    "18-24",
+                    "25-34",
+                    "35-44",
+                    "45-54",
+                    "55-64",
+                    "65+",
+                    "Prefer not to say"
+                ]
+                age = st.selectbox("Age Group", options=age_ranges)
+
+                # Gender options instead of open text
+                gender = st.radio(
+                    "Gender",
+                    options=["Female", "Male", "Non-binary", "Prefer not to say", "Other"],
+                    horizontal=True
+                )
+
+                # Show text input if "Other" is selected
+                if gender == "Other":
+                    gender_other = st.text_input("Please specify:")
+                    gender = f"Other: {gender_other}" if gender_other else "Other"
+
+                # Education dropdown instead of open text
+                education_options = [
+                    "High school or equivalent",
+                    "Some college (no degree)",
+                    "Associate degree",
+                    "Bachelor's degree",
+                    "Master's degree",
+                    "Doctorate or professional degree",
+                    "Other",
+                    "Prefer not to say"
+                ]
+                education = st.selectbox("Education Level", options=education_options)
+
+                # Show text area if "Other" is selected
+                if education == "Other":
+                    education_other = st.text_area("Please specify your educational background:")
+                    education = f"Other: {education_other}" if education_other else "Other"
+
+                # Employment status options
+                employment_options = [
+                    "Full-time employed",
+                    "Part-time employed",
+                    "Self-employed",
+                    "Student",
+                    "Retired",
+                    "Unemployed",
+                    "Other",
+                    "Prefer not to say"
+                ]
+                employment_status = st.selectbox("Employment Status", options=employment_options)
+
+                # Occupation field
+                occupation = st.text_input("Current Occupation")
+
+                # Tech experience level dropdown
+                tech_experience_options = [
+                    "Beginner - I use basic technology with help",
+                    "Intermediate - I can use common applications independently",
+                    "Advanced - I can troubleshoot and learn new applications easily",
+                    "Expert - I have professional IT experience or advanced technical skills"
+                ]
+                tech_experience = st.selectbox("Technology Experience Level", options=tech_experience_options)
+
+                # Additional tech background information
+                tech_background = st.text_area("Please describe any specific technology skills or experience you have:")
+
+                # Prior experience with similar systems
+                prior_experience_options = [
+                    "No experience with similar systems",
+                    "Limited experience (used once or twice)",
+                    "Moderate experience (regular user)",
+                    "Extensive experience (power user or expert)"
+                ]
+                prior_experience = st.selectbox("Experience with similar systems or interfaces:",
+                                                options=prior_experience_options)
+
+                # Details about prior experience
+                prior_experience_details = st.text_area("Please describe your experience with similar systems:")
+
+                # Daily technology usage
+                daily_tech_options = [
+                    "Less than 1 hour",
+                    "1-3 hours",
+                    "4-6 hours",
+                    "7+ hours"
+                ]
+                daily_tech_usage = st.selectbox("How many hours do you use technology daily?",
+                                                options=daily_tech_options)
+
+                # Details about daily technology usage
+                daily_tech_details = st.text_area("How do you use technology in your daily life?")
+
+                # System expectations
+                expectations = st.text_area("What are your expectations for this system?")
+
+                submitted = st.form_submit_button("Submit Demographics")
+                if submitted:
+                    data_dict = {
+                        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "name": name,
+                        "age_group": age,
+                        "gender": gender,
+                        "education": education,
+                        "employment_status": employment_status,
+                        "occupation": occupation,
+                        "tech_experience_level": tech_experience,
+                        "tech_background": tech_background,
+                        "prior_experience_level": prior_experience,
+                        "prior_experience_details": prior_experience_details,
+                        "daily_tech_usage": daily_tech_usage,
+                        "daily_tech_details": daily_tech_details,
+                        "expectations": expectations
+                    }
+                    save_to_csv(data_dict, DEMOGRAPHIC_CSV)
+                    st.success("Demographic information saved. Please proceed to the Tasks tab.")
+
+    with tasks:
+        st.header("Task Performance")
+
+        # Allow custom task entry
+        st.subheader("Task Information")
+        task_name = st.text_input("Task Name")
+        task_description = st.text_area("Task Description", height=100)
+
+        # Task priority dropdown
+        task_priority_options = ["High", "Medium", "Low"]
+        task_priority = st.selectbox("Task Priority", options=task_priority_options)
+
+        st.markdown("### Task Timer")
+        col1, col2 = st.columns(2)
+
+        with col1:
+            start_button = st.button("Start Task Timer")
+            if start_button:
+                st.session_state["start_time"] = time.time()
+                st.session_state["timer_running"] = True
+                st.info("Timer started. Please complete the task and then click 'Stop Task Timer'.")
+
+        with col2:
+            stop_button = st.button("Stop Task Timer")
+            if stop_button and "start_time" in st.session_state:
+                duration = time.time() - st.session_state["start_time"]
+                st.session_state["task_duration"] = duration
+                st.session_state["timer_running"] = False
+                st.success(f"Task completed in {duration:.2f} seconds.")
+
+        # Display a running timer if it's active
+        if st.session_state.get("timer_running", False):
+            current_time = time.time()
+            elapsed = current_time - st.session_state["start_time"]
+            st.markdown(f"**Elapsed time**: {elapsed:.2f} seconds")
+
+        st.markdown("### Task Outcomes")
+
+        # Task completion status dropdown
+        task_completion_options = [
+            "Completed successfully",
+            "Completed with difficulty",
+            "Partially completed",
+            "Could not complete"
+        ]
+        task_completion = st.selectbox("Task Completion Status", options=task_completion_options)
+
+        # Details about task completion
+        task_completion_details = st.text_area("Please provide details about how the task went:")
+
+        # Task difficulty rating (1-5 scale)
+        task_difficulty = st.slider(
+            "Rate the difficulty of this task:",
+            1, 5, 3,
+            help="1 = Very Easy, 5 = Very Difficult"
+        )
+
+        # Difficulty explanation
+        task_difficulty_explanation = st.text_area("Please explain your difficulty rating:")
+
+        # Common issues encountered (checkboxes)
+        st.subheader("Did you encounter any of these common issues?")
+        issue_col1, issue_col2 = st.columns(2)
+
+        with issue_col1:
+            issue_navigation = st.checkbox("Navigation problems")
+            issue_understanding = st.checkbox("Unclear instructions")
+            issue_technical = st.checkbox("Technical errors")
+
+        with issue_col2:
+            issue_missing = st.checkbox("Missing features")
+            issue_confusing = st.checkbox("Confusing interface")
+            issue_other = st.checkbox("Other issues")
+
+        # If "Other issues" is checked, show text field
+        if issue_other:
+            other_issues = st.text_area("Please describe other issues encountered:")
+        else:
+            other_issues = ""
+
+        # User thoughts during task
+        user_thoughts = st.text_area("What were you thinking as you tried to complete this task?")
+
+        # Satisfaction rating
+        satisfaction = st.slider(
+            "How satisfied are you with the system for this task?",
+            1, 5, 3,
+            help="1 = Very Dissatisfied, 5 = Very Satisfied"
+        )
+
+        # Suggestions for improvement
+        suggestions = st.text_area("Do you have any suggestions for how to improve this aspect of the system?")
+
+        # Observer fields with predefined options
+        observer_issues_options = [
+            "No observed issues",
+            "User seemed confused",
+            "User made errors",
+            "User expressed frustration",
+            "User needed assistance",
+            "Other (specify below)"
+        ]
+        observer_issues = st.multiselect("Observer: Issues Noted", options=observer_issues_options)
+
+        # Observer notes
+        observer_notes = st.text_area("Observer: Additional Notes")
+
+        # Allow file upload for screenshots or recordings
+        st.markdown("### Optional Task Materials")
+        task_files = st.file_uploader("Upload any screenshots, recordings, or other files related to this task",
+                                      accept_multiple_files=True)
+
+        if st.button("Save Task Results"):
+            duration_val = st.session_state.get("task_duration", None)
+
+            # Create a directory for task files if we have them
+            if task_files:
+                task_files_dir = os.path.join(DATA_FOLDER, "task_files", st.session_state["participant_id"])
+                if not os.path.exists(task_files_dir):
+                    os.makedirs(task_files_dir)
+
+                file_paths = []
+                for file in task_files:
+                    file_path = os.path.join(task_files_dir, file.name)
+                    with open(file_path, "wb") as f:
+                        f.write(file.getbuffer())
+                    file_paths.append(file_path)
+
+                files_saved = ", ".join([os.path.basename(path) for path in file_paths])
+            else:
+                files_saved = ""
+
+            # Collect issues into a single string
+            issues = []
+            if issue_navigation:
+                issues.append("Navigation problems")
+            if issue_understanding:
+                issues.append("Unclear instructions")
+            if issue_technical:
+                issues.append("Technical errors")
+            if issue_missing:
+                issues.append("Missing features")
+            if issue_confusing:
+                issues.append("Confusing interface")
+            if issue_other:
+                issues.append(f"Other: {other_issues}")
+
+            issues_str = "; ".join(issues)
+
+            data_dict = {
+                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "task_name": task_name,
+                "task_description": task_description,
+                "task_priority": task_priority,
+                "completion_status": task_completion,
+                "completion_details": task_completion_details,
+                "difficulty_rating": task_difficulty,
+                "difficulty_explanation": task_difficulty_explanation,
+                "issues_encountered": issues_str,
+                "user_thoughts": user_thoughts,
+                "satisfaction_rating": satisfaction,
+                "suggestions": suggestions,
+                "observer_issues": "; ".join(observer_issues),
+                "observer_notes": observer_notes,
+                "duration_seconds": duration_val if duration_val else "",
+                "files_saved": files_saved
+            }
+            save_to_csv(data_dict, TASK_CSV)
+            st.success("Task results saved successfully.")
+
+            # Reset timer state
+            if "start_time" in st.session_state:
+                del st.session_state["start_time"]
+            if "task_duration" in st.session_state:
+                del st.session_state["task_duration"]
+            if "timer_running" in st.session_state:
+                del st.session_state["timer_running"]
+
+    with exit:
+        st.header("Exit Questionnaire")
+
+        with st.form("exit_form"):
+            st.write("Please share your thoughts about your experience with the system:")
+
+            # Overall rating
+            overall_rating = st.slider(
+                "Overall, how would you rate the system?",
+                1, 5, 3,
+                help="1 = Poor, 5 = Excellent"
+            )
+
+            # Overall impression
+            overall_impression = st.text_area("What is your overall impression of the system?")
+
+            # Strengths selection
+            strengths_options = [
+                "Easy to use",
+                "Visually appealing",
+                "Fast/responsive",
+                "Feature-rich",
+                "Intuitive",
+                "Well-organized",
+                "Other (please specify below)"
+            ]
+            strengths_selected = st.multiselect("What are the main strengths of the system?", options=strengths_options)
+
+            # Additional strengths details
+            strengths_details = st.text_area("Please elaborate on the strengths you selected:")
+
+            # Weaknesses selection
+            weaknesses_options = [
+                "Difficult to use",
+                "Visually unappealing",
+                "Slow/unresponsive",
+                "Missing features",
+                "Confusing",
+                "Poorly organized",
+                "Other (please specify below)"
+            ]
+            weaknesses_selected = st.multiselect("What are the main weaknesses of the system?",
+                                                 options=weaknesses_options)
+
+            # Additional weaknesses details
+            weaknesses_details = st.text_area("Please elaborate on the weaknesses you selected:")
+
+            # Ease of use rating
+            ease_of_use = st.slider(
+                "How easy was the system to use?",
+                1, 5, 3,
+                help="1 = Very Difficult, 5 = Very Easy"
+            )
+
+            # Feature feedback (liked features)
+            feature_liked_options = st.text_area("What features did you particularly like?")
+
+            # Feature feedback (disliked features)
+            feature_disliked_options = st.text_area("What features did you particularly dislike?")
+
+            # Future features from predefined list with option to add more
+            future_features_options = [
+                "Better navigation",
+                "More customization options",
+                "Improved performance",
+                "Better visual design",
+                "More user guidance/help",
+                "Mobile app version",
+                "Integration with other tools",
+                "Other (please specify below)"
+            ]
+            future_features_selected = st.multiselect("What features would you like to see added?",
+                                                      options=future_features_options)
+
+            # Additional feature requests
+            future_features_details = st.text_area("Please describe any additional features you'd like to see:")
+
+            # System comparison
+            comparison_options = [
+                "Much worse than similar systems",
+                "Somewhat worse than similar systems",
+                "About the same as similar systems",
+                "Somewhat better than similar systems",
+                "Much better than similar systems",
+                "I haven't used similar systems"
+            ]
+            comparison = st.selectbox("How does this system compare to others you've used for similar purposes?",
+                                      options=comparison_options)
+
+            # Likelihood to use
+            likelihood_options = [
+                "Definitely would not use",
+                "Probably would not use",
+                "Might or might not use",
+                "Probably would use",
+                "Definitely would use"
+            ]
+            likelihood_to_use = st.selectbox("How likely would you be to use this system in the future?",
+                                             options=likelihood_options)
+
+            # Reason for likelihood rating
+            likelihood_reason = st.text_area("Why did you give this rating?")
+
+            # Recommendation
+            recommendation_options = [
+                "Definitely would not recommend",
+                "Probably would not recommend",
+                "Might or might not recommend",
+                "Probably would recommend",
+                "Definitely would recommend"
+            ]
+            recommendation = st.selectbox("Would you recommend this system to others?", options=recommendation_options)
+
+            # Reason for recommendation
+            recommendation_reason = st.text_area("Why did you give this recommendation?")
+
+            # Additional comments
+            additional_comments = st.text_area("Do you have any additional comments, suggestions, or feedback?")
+
+            submitted_exit = st.form_submit_button("Submit Exit Questionnaire")
+            if submitted_exit:
+                data_dict = {
+                    "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "overall_rating": overall_rating,
+                    "overall_impression": overall_impression,
+                    "strengths_selected": "; ".join(strengths_selected),
+                    "strengths_details": strengths_details,
+                    "weaknesses_selected": "; ".join(weaknesses_selected),
+                    "weaknesses_details": weaknesses_details,
+                    "ease_of_use": ease_of_use,
+                    "features_liked": feature_liked_options,
+                    "features_disliked": feature_disliked_options,
+                    "future_features_selected": "; ".join(future_features_selected),
+                    "future_features_details": future_features_details,
+                    "comparison": comparison,
+                    "likelihood_to_use": likelihood_to_use,
+                    "likelihood_reason": likelihood_reason,
+                    "recommendation": recommendation,
+                    "recommendation_reason": recommendation_reason,
+                    "additional_comments": additional_comments
+                }
+                save_to_csv(data_dict, EXIT_CSV)
+                st.success("Exit questionnaire data saved. Thank you for participating!")
+
+    with report:
+        st.header("Usability Report - Aggregated Results")
+
+        # Add a password protection for the report section
+        password = st.text_input("Enter researcher password to view results", type="password")
+        if password != "researcher123":  # Simple password for demonstration
+            st.warning("Please enter the correct password to view the report")
+            return
+
+        # Get data for all participants
+        consent_df = load_from_csv(CONSENT_CSV)
+        demographic_df = load_from_csv(DEMOGRAPHIC_CSV)
+        task_df = load_from_csv(TASK_CSV)
+        exit_df = load_from_csv(EXIT_CSV)
+
+        # Create tabs for different report sections
+        overview, participants, tasks_analysis, feedback_themes, raw_data = st.tabs([
+            "Overview", "Participants", "Tasks Analysis", "Feedback Themes", "Raw Data"
+        ])
+
+        with overview:
+            st.subheader("Study Overview")
+
+            total_participants = len(consent_df['participant_id'].unique()) if not consent_df.empty else 0
+            st.metric("Total Participants", total_participants)
+
+            col1, col2 = st.columns(2)
+            with col1:
+                completed_exit = len(exit_df['participant_id'].unique()) if not exit_df.empty else 0
+                st.metric("Completed Full Study", completed_exit)
+
+            with col2:
+                completion_rate = round((completed_exit / total_participants * 100) if total_participants > 0 else 0, 1)
+                st.metric("Completion Rate", f"{completion_rate}%")
+
+            st.subheader("Task Summary")
+            if not task_df.empty:
+                # Count number of tasks completed
+                total_tasks = len(task_df)
+                unique_tasks = task_df['task_name'].nunique()
+                avg_duration = task_df['duration_seconds'].astype(
+                    float).mean() if 'duration_seconds' in task_df.columns else 0
+
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    st.metric("Total Tasks Completed", total_tasks)
+                with col2:
+                    st.metric("Unique Tasks", unique_tasks)
+                with col3:
+                    st.metric("Avg Task Duration (sec)", f"{avg_duration:.2f}")
+
+                # Show task names
+                st.subheader("Tasks Evaluated")
+                for task in task_df['task_name'].unique():
+                    if task:  # Only show if task name is not empty
+                        st.write(f"- {task}")
+
+                # Visualization for completion status
+                if 'completion_status' in task_df.columns:
+                    st.subheader("Task Completion Status")
+                    completion_counts = task_df['completion_status'].value_counts()
+
+                    fig, ax = plt.subplots()
+                    completion_counts.plot(kind='bar', ax=ax)
+                    plt.xlabel('Completion Status')
+                    plt.ylabel('Count')
+                    plt.title('Task Completion Results')
+                    plt.tight_layout()
+                    st.pyplot(fig)
+
+        with participants:
+            st.subheader("Participant Information")
+
+            if not demographic_df.empty:
+                # Display basic stats on participants
+                st.write(f"**Total Participants**: {len(demographic_df)}")
+
+                # Demographics visualizations
+                if 'age_group' in demographic_df.columns:
+                    st.subheader("Age Distribution")
+                    age_counts = demographic_df['age_group'].value_counts()
+
+                    fig, ax = plt.subplots()
+                    age_counts.plot(kind='bar', ax=ax)
+                    plt.xlabel('Age Group')
+                    plt.ylabel('Count')
+                    plt.tight_layout()
+                    st.pyplot(fig)
+
+                if 'gender' in demographic_df.columns:
+                    st.subheader("Gender Distribution")
+                    gender_counts = demographic_df['gender'].value_counts()
+
+                    fig, ax = plt.subplots()
+                    gender_counts.plot(kind='pie', autopct='%1.1f%%', ax=ax)
+                    plt.axis('equal')
+                    plt.ylabel('')
+                    plt.tight_layout()
+                    st.pyplot(fig)
+
+                if 'tech_experience_level' in demographic_df.columns:
+                    st.subheader("Technology Experience Levels")
+                    tech_counts = demographic_df['tech_experience_level'].value_counts()
+
+                    fig, ax = plt.subplots()
+                    tech_counts.plot(kind='bar', ax=ax)
+                    plt.xlabel('Experience Level')
+                    plt.ylabel('Count')
+                    plt.tight_layout()
+                    st.pyplot(fig)
+
+                # Display occupations
+                if 'occupation' in demographic_df.columns:
+                    st.subheader("Occupations")
+                    occupations = demographic_df['occupation'].dropna().tolist()
+                    if occupations:
+                        for occ in occupations:
+                            st.write(f"- {occ}")
+
+                # Display experience themes
+                if 'tech_background' in demographic_df.columns:
+                    st.subheader("Technology Background - Key Themes")
+                    tech_backgrounds = demographic_df['tech_background'].dropna()
+                    if not tech_backgrounds.empty:
+                        st.write("Sample responses:")
+
+
+if __name__ == "__main__":
+    main()
